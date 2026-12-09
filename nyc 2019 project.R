@@ -1,9 +1,8 @@
 #under R 4.4.2
 #research question:
-#"Which listing, host, location, and review characteristics are associated with Airbnb listing prices in New York City in 2019?
+#"Which characteristics are associated with Airbnb listing prices in New York City in 2019?
 
 library(readxl)
-
 NYC_BNB <- read_excel("C://Users/jiayu/Downloads/AB_NYC_2019.xlsx")
 
 
@@ -18,7 +17,7 @@ sum(duplicated(NYC_BNB))
 #check any missing data
 colSums(is.na(NYC_BNB))
 #theyre 22 missing host names but since its the only variable that not a predictor we don't really care.The others are
-#predictors and they all show zero meaning no missing data is there.
+#predictors and they all show zero meaning no missing data is there and we can proceed with the analysis
 
 #checking numerical values
 num_cols <- sapply(NYC_BNB, is.numeric)
@@ -31,14 +30,43 @@ sapply(NYC_BNB, function(x) length(unique(x)))
 #we can see host name is not a predictor so we also drop that too as it provides no valuable output
 # we will keep neighborhood group and room type as they only have 5 and 3 unique types respectively
 
-#From the current data given we'll use a gamma function to distribute.however gamma cannot compute zero in the response variable
-# and since we're researching the correlation between different predictors to price we'll only remove zero from price
+#From the current data given we'll use a gamma function to fit our model .
+#however gamma cannot compute vale of zero in the response variable(price)
+#we'll only remove zero from price if there is any
 
-#check if price has zero (if they were given a free stay perhaps?or won voucher?)
+#check if price has zero (if they were given a free stay perhaps?or won a voucher?)
 sum(NYC_BNB$price==0)
 #we see 11 zeros which is quite marginal so removing it wont affect our output as we have 48895 in total.
 
+#Data loading the factors in and invalidating free stays
+NYC_BNB$room_type<-factor(NYC_BNB$room_type)
+NYC_BNB$neighbourhood_group<-factor(NYC_BNB$neighbourhood_group)
+NYC_BNB$last_review_num<-as.numeric(as.Date(NYC_BNB$last_review))
+NYC_BNB_pos<-subset(NYC_BNB,price>0)
 
+#fit gamma glm
+model_with_all<-glm(price~neighbourhood_group+room_type+minimum_nights+availability_365+calculated_host_listings_count+number_of_reviews+reviews_per_month+last_review_num+latitude+longitude,family=Gamma(link="log"),data=NYC_BNB_pos)
+summary(model_with_all)
+#we can see that minimum nights (p=0.687) and review per month (p=0.709) are insignificant as p >0.05 so we drop these 2 predictors
 
+#check multicollinearity
+drop1(model_with_all,test="Chisq")
+vif(model_with_all)
+#all are within acceptable range as GVIF^(1/(2Df)) < √5=2.24
 
+#fit our second model without the insignificant predictors
+model_refined<-glm(price~neighbourhood_group+room_type+availability_365+calculated_host_listings_count+number_of_reviews+last_review_num+latitude+longitude,family=Gamma(link="log"),data=NYC_BNB_pos)
+summary(model_refined)
+drop1(model_refined,test="Chisq")
+vif(model_refined)
+#we can see all 8 precitors have significant correlation with the price as p<0.001 tested by likelihood test.
+
+par(mar=c(5,14,3,2))
+coefs<-summary(model_refined)$coefficients
+est<-coefs[grep("neighbourhood_group",rownames(coefs)),"Estimate"]
+pct<-(exp(est)-1)*100
+pct["Bronx"]<-0
+names(pct)<-sub(".*group","",names(pct))
+barplot(pct,horiz=TRUE,las=1,col="steelblue",xlab="%change in price (vsBronx)",main="Price effect by City",cex.names=0.9,xaxp=c(-60,30,9))
+abline(v=0,lty=2)
 
