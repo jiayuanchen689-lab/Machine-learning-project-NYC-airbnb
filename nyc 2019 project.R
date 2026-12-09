@@ -1,15 +1,18 @@
 #under R 4.4.2
-#research question:
-#"Which characteristics are associated with Airbnb listing prices in New York City in 2019?
+#research questions:
+#Which characteristics are associated with Airbnb listing prices in New York City in 2019?
+#Which characteristics best predict whether a listing will be classified as 'Expensive'?
+#----------------------------------------------------------------------------------------------
 
+#necessary packages
+library(xgboost)
+library(randomForest)
 library(effects)
 library(car)
 library(readxl)
 NYC_BNB <- read_excel("C://Users/jiayu/Downloads/AB_NYC_2019.xlsx")
 
-
-
-#DATA checks (EDA)
+#Data checks (EDA)
 
 #if data matches excel sheet and if its loaded in properly
 summary(NYC_BNB)
@@ -17,12 +20,13 @@ str(NYC_BNB)
 
 #check how many duplicates theyre 
 sum(duplicated(NYC_BNB))
-#results show zero
+#results show zero so no duplicates found
 
 #check any missing data
 colSums(is.na(NYC_BNB))
-#there 22 missing host names but since its the only variable that not a predictor we don't really care.The others are
-#predictors and they all show zero meaning no missing data is there and we can proceed with the analysis
+#there 22 missing host names but since its the only variable thats not a predictor so we don't really care
+#as it host name doesnt affect our output for Glms
+#The others are predictors and they all show zero meaning no missing data is there and we can proceed with the analysis
 
 #checking numerical values
 num_cols <- sapply(NYC_BNB, is.numeric)
@@ -41,17 +45,19 @@ sapply(NYC_BNB, function(x) length(unique(x)))
 
 #check if price has zero (if they were given a free stay perhaps?or won a voucher?)
 sum(NYC_BNB$price==0)
-#we see 11 zeros which is quite marginal so removing it wont affect our output as we have 48895 in total.
+#we see 11 zeros which is quite marginal so removing it wont affect our output that much as we have 48895 observation in total.
 
 #Data loading the factors in and invalidating free stays
 NYC_BNB$room_type<-factor(NYC_BNB$room_type)
 NYC_BNB$neighbourhood_group<-factor(NYC_BNB$neighbourhood_group)
 NYC_BNB$last_review_num<-as.numeric(as.Date(NYC_BNB$last_review))
 NYC_BNB_pos<-subset(NYC_BNB,price>0)
-NYC_BNB$last_review_num <- as.numeric(as.Date(NYC_BNB$last_review))
-
-#Fitting the models
-#1.GLM (gamma)
+NYC_BNB$last_review_num <- as.numeric(as.Date(NYC_BNB$last_review))# we'11 convert the dates to numeric value
+#---------------------------------------------------------------
+#Fitting the regression model first 
+#then a classification glm model
+#-------------------------------------
+#1.GLM (gamma)regression
 
 #fit gamma GLM
 model_with_all<-glm(price~neighbourhood_group+room_type+
@@ -61,7 +67,6 @@ family=Gamma(link="log"),data=NYC_BNB_pos)
 summary(model_with_all)
 #we can see that minimum nights (p=0.687) and review per month (p=0.709) are insignificant as 
 #p >0.05 so we drop these 2 predictors
-#
 
 #check multicollinearity
 drop1(model_with_all,test="Chisq")
@@ -74,7 +79,7 @@ number_of_reviews+last_review_num+latitude+longitude,family=Gamma(link="log"),da
 summary(model_refined)
 drop1(model_refined,test="Chisq")
 vif(model_refined)
-#we can see all 8 precitors have significant correlation with the price as p<0.001 tested by likelihood test.
+#we can see all 8 precidtors have significant correlation with the price as p<0.001 tested by likelihood test.
 
 #we'll use a random variable (bronx) to see the price differences among these neighbourhood groups
 #plotting a bar chart to show the difference
@@ -146,29 +151,77 @@ main="Latitude", xlab="Latitude (North-South)", ylab="Predicted Price ($)", grid
 # 4. Longitude
 plot(effect("longitude", model_refined), 
 main="Longitude", xlab="Longitude (East-West)", ylab="Predicted Price ($)", grid=TRUE)
-#longitude also shows simialr findings to latitiude ,howver pricing is more precise 
+#longitude also shows similar findings to latitude ,however pricing is more precise 
 #we can also see western parts of new york have cheaper prices indicating eastern side have a much higher cost of living.
 
-#we can roughly pinpoint eastern northern areas of new york are the more likely be expensive to rent an AIRA bnb
+#GLM summary
+#we can roughly pinpoint eastern northern areas of new York are the more likely to be expensive to rent an AIRA bnb
 #oppose to southern east.
-#volume of reviews can also tell us
+#volume of reviews can also tell us a strong price demand trade off.
+#price will increase as availability increases
+#shared rooms are the cheapest and
 
-# Reset the plot window
-par(mfrow=c(1,1))
+#------------------------------
+#classification model GLM
+#------------------------------
+
+#Now we determine whats expensive and whats cheap based on the data 
+#we'll use the median as neutral price
+
+median_price<-median(NYC_BNB$price,na.rm=TRUE)
+NYC_BNB$is_expensive<-as.factor(ifelse(NYC_BNB$price>median_price,1,0))
+
+class_data<-NYC_BNB[,c("is_expensive","neighbourhood_group","room_type","availability_365","calculated_host_listings_count","number_of_reviews","last_review_num","latitude","longitude")]
+class_data<-na.omit(class_data)
+
+#Now we train the data 70/30 split.
+#70% of data will be tested while 30% is untrained and unseen to increase reproducibility
+#we'll also set seed to further produce reproducibility
+set.seed(10000)
+train_index<-sample(1:nrow(class_data),0.7*nrow(class_data))
+train<-class_data[train_index,]
+test<-class_data[-train_index,]
+
+#Fitting GLM binomial
+logit_model<-glm(is_expensive~neighbourhood_group+room_type+availability_365+
+calculated_host_listings_count+number_of_reviews+last_review_num+latitude+longitude,family=binomial(link="logit"),data=train)
+pred_probs<-predict(logit_model,newdata=test,type="response")
+pred_classes<-ifelse(pred_probs>0.5,1,0)
+
+#predicting the data
+actual_classes<-as.numeric(as.character(test$is_expensive))
+accuracy<-mean(pred_classes==actual_classes)
+
+summary(logit_model)
+
+cat("LogisticGLMAccuracy:",round(accuracy*100,2),"%\n")
+
+#now lets take the rmse from this to then compare to our next classification which we'll look at later below
+pred_probs<-predict(logit_model,newdata=test,type="response")
+rmse_glm<-sqrt(mean((actual_classes-pred_probs)^2))
+cat("LogisticGLMRMSE:",round(rmse_glm,5),"\n")
+
+#it produces a root mean squared error of 0.36 which shows its better than random guessing
+#if RMSE=0.5 then that would mean data was randomly guessed
+#we also have an accuracy of 82%
+
+#---------------------------------------
+#2. Now using Xgboost classification
+#--------------------------------------
+library(xgboost)
 
 
+#1.Convert existing train/test data to matrices
+x_train<-model.matrix(is_expensive~.-1,data=train)
+y_train<-as.numeric(as.factor(train$is_expensive))-1
+x_test<-model.matrix(is_expensive~.-1,data=test)
+y_test<-as.numeric(as.factor(test$is_expensive))-1
 
+#2.TrainXGBoost
+xgb_model<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),nrounds=100,verbose=0)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
+#3.Predictandprint
+xgb_probs<-predict(xgb_model,newdata=xgb.DMatrix(x_test))
+xgb_class<-ifelse(xgb_probs>0.5,1,0)
+cat("XGBoostRMSE:",round(sqrt(mean((y_test-xgb_probs)^2)),4),"\n")
+cat("XGBoostAccuracy:",round(mean(xgb_class==y_test)*100,2),"%\n")
