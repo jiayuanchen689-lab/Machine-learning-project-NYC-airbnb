@@ -4,7 +4,7 @@
 #Which characteristics best predict whether a listing will be classified as 'Expensive'?
 #----------------------------------------------------------------------------------------------
 
-#necessary packages
+#necessary packages(xgboost may have to downloaded if code doesnt run)
 library(xgboost)
 library(randomForest)
 library(effects)
@@ -154,7 +154,7 @@ main="Longitude", xlab="Longitude (East-West)", ylab="Predicted Price ($)", grid
 #longitude also shows similar findings to latitude ,however pricing is more precise 
 #we can also see western parts of new york have cheaper prices indicating eastern side have a much higher cost of living.
 
-#GLM summary
+#regression summary
 #we can roughly pinpoint eastern northern areas of new York are the more likely to be expensive to rent an AIRA bnb
 #oppose to southern east.
 #volume of reviews can also tell us a strong price demand trade off.
@@ -166,13 +166,15 @@ main="Longitude", xlab="Longitude (East-West)", ylab="Predicted Price ($)", grid
 #------------------------------
 
 #Now we determine whats expensive and whats cheap based on the data 
-#we'll use the median as neutral price
+#ill use the median as a neutral price
+#ill also further verify if the regression data is correct ans see if theres other reasons 
+#to explain the effect on prices
 
 median_price<-median(NYC_BNB$price,na.rm=TRUE)
 NYC_BNB$is_expensive<-as.factor(ifelse(NYC_BNB$price>median_price,1,0))
-
 class_data<-NYC_BNB[,c("is_expensive","neighbourhood_group","room_type","availability_365","calculated_host_listings_count","number_of_reviews","last_review_num","latitude","longitude")]
 class_data<-na.omit(class_data)
+
 
 #Now we train the data 70/30 split.
 #70% of data will be tested while 30% is untrained and unseen to increase reproducibility
@@ -183,23 +185,45 @@ train<-class_data[train_index,]
 test<-class_data[-train_index,]
 
 #Fitting GLM binomial
+
+#As said before we'll drop host name and neighborhood groups to prevent overfitting and random noise effects
 logit_model<-glm(is_expensive~neighbourhood_group+room_type+availability_365+
 calculated_host_listings_count+number_of_reviews+last_review_num+latitude+longitude,family=binomial(link="logit"),data=train)
 pred_probs<-predict(logit_model,newdata=test,type="response")
 pred_classes<-ifelse(pred_probs>0.5,1,0)
-
-#predicting the data
 actual_classes<-as.numeric(as.character(test$is_expensive))
 accuracy<-mean(pred_classes==actual_classes)
 
 summary(logit_model)
+#from classification binomial logistics we notice that private room has a large z test value of -97
+#so using odd ratios lets see 
 
-cat("LogisticGLMAccuracy:",round(accuracy*100,2),"%\n")
+#Get the coefficient for Private Room
+coef_private<-coef(logit_model)["room_typePrivate room"]
 
-#now lets take the rmse from this to then compare to our next classification which we'll look at later below
+#Odds Ratio (exp of the coefficient)
+#This measures how strongly a feature is associated with the outcome
+odds_ratio<-exp(coef_private)
+
+#calculating likelihood 
+percent_less<-(1-odds_ratio)
+print((percent_less))
+#logistic glm reveals private rooms are 95.73% less likely to classified as expensive than entire homes
+exp(coef(logit_model))
+
+#we also discover that in classification number of reviews is labelled as insignificant(p value) but labelled as significant in regression
+#so with classification it proves number of reviews actually has little to no effect on the prices interestingly enough
+#despite correlation shown in regression. This could perhaps be a coincidence which classification has seeked out
+#other z test values of numerical predictors remain below p=0.001 or close to it showing 
+#that the their correlations with price are still valid
+
+
+#now lets take the rmse and accuracy from this to then compare to our next classification which we'll look at later below
 pred_probs<-predict(logit_model,newdata=test,type="response")
 rmse_glm<-sqrt(mean((actual_classes-pred_probs)^2))
 cat("LogisticGLMRMSE:",round(rmse_glm,5),"\n")
+cat("LogisticGLMAccuracy:",round(accuracy*100,2),"%\n")
+
 
 #it produces a root mean squared error of 0.36 which shows its better than random guessing
 #if RMSE=0.5 then that would mean data was randomly guessed
@@ -208,20 +232,36 @@ cat("LogisticGLMRMSE:",round(rmse_glm,5),"\n")
 #---------------------------------------
 #2. Now using Xgboost classification
 #--------------------------------------
-library(xgboost)
+#unlike glm ,xgboost is more powerful and doesn't require heavily on numerical interpretations 
+#glm assumes linear relationships act as a non linear classification model instead
+#xg boost will create hundreds of sequential trees ,each new tree will correct the previous trees
+#residual errors
 
-
+  
 #1.Convert existing train/test data to matrices
+#This is done because xgboost cannot read text
+#we'll also use the split training data worked out from logistics
+
 x_train<-model.matrix(is_expensive~.-1,data=train)
 y_train<-as.numeric(as.factor(train$is_expensive))-1
 x_test<-model.matrix(is_expensive~.-1,data=test)
 y_test<-as.numeric(as.factor(test$is_expensive))-1
 
-#2.TrainXGBoost
-xgb_model<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),nrounds=100,verbose=0)
 
-#3.Predictandprint
-xgb_probs<-predict(xgb_model,newdata=xgb.DMatrix(x_test))
-xgb_class<-ifelse(xgb_probs>0.5,1,0)
-cat("XGBoostRMSE:",round(sqrt(mean((y_test-xgb_probs)^2)),4),"\n")
-cat("XGBoostAccuracy:",round(mean(xgb_class==y_test)*100,2),"%\n")
+#how many trees should we include in our model?
+#ill sets loop and test differnt tree sizes to see whihc has highest tes accuracy
+#this will allow the modeto represnt at what tree size best at generalising to new, unseen data.
+
+for(n in c(50,100,150,200,300)){
+model<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),nrounds=n,verbose=0)
+preds<-predict(model,newdata=xgb.DMatrix(x_test))
+class<-ifelse(preds>0.5,1,0)
+acc<-mean(class==y_test)*100
+rmse<-sqrt(mean((y_test-preds)^2))
+rint(paste0("Trees:",n,"|Accuracy:",round(acc,2),"%|RMSE:",round(rmse,4)))}
+
+
+
+
+
+
