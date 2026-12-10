@@ -243,46 +243,6 @@ cat("LogisticGLMAccuracy:",round(accuracy*100,2),"%\n")
 #xg boost will create hundreds of sequential trees ,each new tree will correct the previous trees
 #residual errors
 
-  
-#1.Convert existing train/test data to matrices
-#This is done because xgboost cannot read text
-#we'll also use the split training data worked out from logistics
-
-x_train<-model.matrix(is_expensive~.-1,data=train)
-y_train<-as.numeric(as.factor(train$is_expensive))-1
-x_test<-model.matrix(is_expensive~.-1,data=test)
-y_test<-as.numeric(as.factor(test$is_expensive))-1
-
-
-#how many trees should we include in our model?
-#ill set loop to test different tree sizes to see which has highest accuracy
-#this will allow the model represent at what tree size is roughly the best at generalising to new, unseen data.
-
-for(n in c(50,100,150,200,300)){
-modelxg<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),nrounds=n,verbose=0)
-preds<-predict(modelxg,newdata=xgb.DMatrix(x_test))
-class<-ifelse(preds>0.5,1,0)
-acc<-mean(class==y_test)*100
-rmse<-sqrt(mean((y_test-preds)^2))
-print(paste0("Trees:",n,"|Accuracy:",round(acc,3),"|RMSE:",round(rmse,4)))}
-
-#we see around 50-100 trees is optimal 
-#we can also see that theirs a drop in accuracy at 150 trees from 100 trees
-#and a much larger increase in RMSE from 100 to 150
-#compared to 50 trees to 150 trees.
-
-model_optimal<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),
-nrounds=50,verbose=0)
-preds<-predict(model_optimal,newdata=xgb.DMatrix(x_test))
-class<-ifelse(preds>0.5,1,0)
-acc<-mean(class==y_test)*100
-rmse<-sqrt(mean((y_test-preds)^2))
-print(paste0("Trees:50|Accuracy:",round(acc,2),"|RMSE:",round(rmse,4)))
-
-#could it because of different tuning methods?
-#ill now try cross validation and see if results are the same
-#---------------------------------------------------
-
 #training the data
 train_matrix<-xgb.DMatrix(x_train,label=y_train)
 xgb_params<-list(objective="binary:logistic")
