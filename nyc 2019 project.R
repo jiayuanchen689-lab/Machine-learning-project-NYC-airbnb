@@ -5,12 +5,14 @@
 #----------------------------------------------------------------------------------------------------------------------------------------------
 
 #necessary packages(xgboost may have to downloaded if code doesnt run)
-
+library(nnet)
 library(xgboost)
 library(effects)
 library(car)
 library(readxl)
 library(pROC)
+library(ggplot2)
+library(tidyr)
 NYC_BNB <- read_excel("C://Users/jiayu/Downloads/AB_NYC_2019.xlsx")
 
 #Data checks (EDA)
@@ -266,9 +268,14 @@ print(paste("LogisticGLMRMSE:", round(rmse_glm, 5), "| LogisticGLMAccuracy:", ro
 #residual errors
 
 #training the data to tune it to prevent over fitting
-
+#turn data frame to a numeric value by using matrixes 
+#because xgboost cnnot read text
 x_train<-model.matrix(is_expensive~.-1,data=train)
 y_train<-as.numeric(as.character(train$is_expensive))
+x_test <- model.matrix(is_expensive~.-1, data=test)
+y_test <- as.numeric(as.character(test$is_expensive))
+
+#data is nowbeing trained
 train_matrix<-xgb.DMatrix(data=x_train,label=y_train)
 
 xgb_params<-list(objective="binary:logistic")
@@ -303,14 +310,12 @@ cv_classes<-as.numeric(cv_probs>0.5)
 #how well model separates expensive from cheap from calculating area under the curve.
 #AUC= 0.5 means random guessing ,value closer to 1 implies no random guessing and the model is near perfect
 
-print(paste0("Trees:", best_trees,"|Accuracy:", round(mean(cv_classes==y_test)*100, 2),
-"|RMSE:", round(sqrt(mean((y_test-cv_probs)^2)), 4),"|AUC:", round(as.numeric(auc(roc(y_test, cv_probs, quiet=TRUE))), 4)))
-
+print(paste0("Trees:", best_trees,"|Accuracy:", round(mean(cv_classes==y_test)*100, 2)
+             ,"|RMSE:", round(sqrt(mean((y_test-cv_probs)^2)), 4),"|AUC:", round(as.numeric(auc(roc(y_test,cv_probs,quiet=TRUE))),4)))
 
 #we can see data accuracy is at 84.1% with a RMSE of 0.338 a 2% improvement from the previous classification
 #This mean xgboosting has predicted 84.1% of the  unseen data correctly
 #it also has an AUC value of 0.9168 making it more superior in
-
 #--------------------------------------------------------------------------------------
 
 #neural network(Deep learning)
@@ -318,14 +323,11 @@ print(paste0("Trees:", best_trees,"|Accuracy:", round(mean(cv_classes==y_test)*1
 #MAY HAVE TO WAIT A FEW SECONDS (roughly 5-10 seconds)
 
 #neural network
-#unlike boosting or glm ,neural netwrok
+#unlike boosting or glm ,neural network doesn't use trees or linear assumptions to predict data
+#instead it uses layers of interconnected nodes to learn patterns through out the entire model.
 
-
-library(nnet)
-
-
-#We Scale the numeric predictors as neural netwroks works on a gradient descent
-#this prevent data leakage and makes sure data doesnt secretly influence how model learns.
+#We Scale the numeric predictors as neural networks works on a gradient descent
+#this prevent data leakage and makes sure data doesn't secretly influence how model learns.
 
 num_cols<-c("availability_365","calculated_host_listings_count","number_of_reviews","last_review_num","latitude","longitude")
 
@@ -337,13 +339,13 @@ train_s<-as.data.frame(train); test_s<-as.data.frame(test)
 train_s[,num_cols]<-scale(train[,num_cols],center=mu,scale=sdv)
 test_s[,num_cols]<-scale(test[,num_cols],center=mu,scale=sdv)
 
-#we'll create 10 hidden neurons , each neuronwill leanr a differnt complex pattern
+#we'll create 10 hidden neurons , each neuron will leanr a different complex pattern
 # we'll also loop the data 500 times to learn 
 #we set trace to false to prevent crashes as the code will list all the progress it made whihc will take a while to finish
 set.seed(10000)
 nn_model2<-nnet(is_expensive~.,data=train_s,size=10,decay=0.01,maxit=500,trace=FALSE)
 
-#3 This will now genrate the probabilties for RMSE ,AUC and accurancy
+#This will now generate the probabilities for RMSE ,AUC and accurancy
 nn_probs2<-as.numeric(predict(nn_model2,newdata=test_s,type="raw"))
 nn_acc<-mean((nn_probs2>0.5)==y_test)*100
 nn_rmse<-sqrt(mean((y_test-nn_probs2)^2))
@@ -352,27 +354,32 @@ nn_auc<-as.numeric(auc(roc(y_test,nn_probs2,quiet=TRUE)))
 # results
 print(paste0("NeuralNetwork|Accuracy:",round(nn_acc,2),"%|RMSE:",round(nn_rmse,4),"|AUC:",round(nn_auc,4)))
 
+#comparing results
 
+glm_auc<-as.numeric(auc(roc(actual_classes,pred_probs,quiet=TRUE)))
+xgb_auc<-as.numeric(auc(roc(y_test,cv_probs,quiet=TRUE)))
+nn_auc<-as.numeric(auc(roc(y_test,nn_probs2,quiet=TRUE)))
+df_all<-data.frame(
+Model=c("GLM","XGBoost","NeuralNet"),
+Accuracy=c(glm_acc,xgb_acc,nn_acc)/100,
+RMSE=c(glm_rmse,xgb_rmse,nn_rmse),
+AUC=c(glm_auc,xgb_auc,nn_auc))
+df_long<-pivot_longer(df_all,cols=c("Accuracy","RMSE","AUC"),names_to="Metric",values_to="Score")
 
-#compare
-#--------------------------------------
-#Finalist
-#--------------------------------------
+#4.Plotthegroupedbarchart
+ggplot(df_long,aes(x=Model,y=Score,fill=Metric))+
+geom_bar(stat="identity",position="dodge",width=0.7)+
+geom_text(aes(label=round(Score,3)),position=position_dodge(width=0.7),vjust=-0.5,size=3)+
+scale_fill_manual(values=c("lightgreen","steelblue","red"))+
+labs(title="Model Comparison: Accuracy vs RMSE vs AUC",y="Score(0to1Scale)",x="")+
+theme_minimal()
+total_obs <- nrow(class_data)
+print(paste0("Total Observations: ", total_obs))
 
-#1.Getthepredictions
-#(Assumingyoualreadyhavepred_probs, cv_probs, and nn_probs saved in your environment)
-
-#2.CalculateAccuracyandRMSEforallmodels
-glm_acc<-mean(pred_classes==actual_classes)*100
-glm_rmse<-sqrt(mean((actual_classes-pred_probs)^2))
-
-xgb_acc<-mean(cv_classes==y_test)*100
-xgb_rmse<-sqrt(mean((y_test-cv_probs)^2))
-
-
-#3.Printtheleaderboard
-print(paste0("1.LogisticGLM|Accuracy:",round(glm_acc,2),"%|RMSE:",round(glm_rmse,4)))
-print(paste0("2.XGBoost|Accuracy:",round(xgb_acc,2),"%|RMSE:",round(xgb_rmse,4)))
-print(paste0("NeuralNetworkAccuracy:", round(mean((nn_probs2 > 0.5) == y_test) * 100, 2), "%|RMSE:", round(sqrt(mean((y_test - nn_probs2)^2)), 4)))
-
-
+#from the results we can clearly see xgboosting dominating in predicting data without been given wheather the price 
+#is above $106 or not.
+#It has a 84% accuracy and 91.7% AUC with the lowest RMSE of 0.339 proving its the best for larger dataset predictions
+#The difference however is marginal and all models perform similarity
+#This was however as expected as xgboost does specialize in handling large data sets better especially ones that have 48895 observations 
+#We can conclude xgboosting is the better classifcation model among glms and neural networks
+#
