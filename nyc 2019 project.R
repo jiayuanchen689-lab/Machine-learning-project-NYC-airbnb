@@ -1,15 +1,15 @@
 #under R 4.4.2
 #research questions:
-#Which characteristics are associated with Airbnb listing prices in New York City in 2019?
-#Which characteristics best predict whether a listing will be classified as 'Expensive'?
+# Which factors best predict expensive Airbnb listings in New York City, and which classification model performs best?"
 #----------------------------------------------------------------------------------------------
 
 #necessary packages(xgboost may have to downloaded if code doesnt run)
+
 library(xgboost)
-library(randomForest)
 library(effects)
 library(car)
 library(readxl)
+library(pROC)
 NYC_BNB <- read_excel("C://Users/jiayu/Downloads/AB_NYC_2019.xlsx")
 
 #Data checks (EDA)
@@ -18,7 +18,7 @@ NYC_BNB <- read_excel("C://Users/jiayu/Downloads/AB_NYC_2019.xlsx")
 summary(NYC_BNB)
 str(NYC_BNB)
 
-#check how many duplicates theyre 
+#check how many duplicates they're 
 sum(duplicated(NYC_BNB))
 #results show zero so no duplicates found
 
@@ -58,8 +58,11 @@ NYC_BNB$last_review_num <- as.numeric(as.Date(NYC_BNB$last_review))# we'11 conve
 #then a classification glm model
 #-------------------------------------
 #1.GLM (gamma)regression
-
+#This provides some context on the data 
+#well move onto classification after this
+#So before we know the price, can we predict whether a listing will be 'Expensive' based only on its features?
 #fit gamma GLM
+
 model_with_all<-glm(price~neighbourhood_group+room_type+
 minimum_nights+availability_365+calculated_host_listings_count+
 number_of_reviews+reviews_per_month+last_review_num+latitude+longitude,
@@ -118,8 +121,8 @@ plot(effect("number_of_reviews", model_refined),
 main="Reviews", xlab="Number of Reviews", ylab="Predicted Price ($)", grid=TRUE)
 
 #The blue line is the predicted price and blue shade is the 95% confidence interval.
-#the black lines at the bottom shows how amount reviews ar made at a certain price on the review intervals #(data clusters)
-#predicted value follows a downtrend with blue shade so there a clear correlation between volume of reviews 
+#the black lines at the bottom shows the amount reviews are made at a certain price on the review intervals. #(data clusters)
+#The predicted value follows a downward trend with blue shade so there a clear correlation between volume of reviews 
 #and price
 #An Airbnb with with 0 reviews is likely to cost closely to $138 while one that has 600 reviews is likely to 
 #have predicted cost of $70 and wider range between roughly $90 and $60
@@ -130,20 +133,21 @@ main="Reviews", xlab="Number of Reviews", ylab="Predicted Price ($)", grid=TRUE)
 plot(effect("availability_365", model_refined), 
 main="Availability", xlab="Days Available", ylab="Predicted Price ($)", grid=TRUE)
 
-#predicted prices now follows an upward trend which is the complete opposite of volume of reviews
-#As availability increases price increases and the CI is much tighter showing more accurate predictions
-#we can also see the black lines spread evenly indicating strong linear relation and reducing margin of error.
+#predicted prices now follows an upward trend which is the complete opposite of volume of reviews.
+#As availability increases price increases .
+#the CI is much tighter showing more accurate predictions
+#we can also see the black lines spread evenly indicating strong linear relationship and reducing margin of error.
 #listing for zero days cost roughly $118 but 365 day availability increases the price by $60 
-# this may be due to higher standards of accommodation
+# this may be due to higher standards of accommodation making it more desirable
 
 
 # 3. Latitude
 plot(effect("latitude", model_refined), 
 main="Latitude", xlab="Latitude (North-South)", ylab="Predicted Price ($)", grid=TRUE)
 
-#we see a downward trend and more stricter pricing at the midpoint.
-#tighter CI at the midpoint could suggest more data was fed at 40.7 latitude whihc perhaps could also suggest
-#majority of Airbnb are hosted in this region.
+#we see a downward trend and more tighter pricing range at the midpoint.
+#tighter CI at the midpoint could suggest more data was fed at around 40.7 latitude which perhaps could also suggest
+#majority of Airbnb are hosted in this latitude.
 #interestingly lower latitude tends to be more expensive compared to higher latitude 
 #This could mean cost of living is perhaps more expensive in the north oppose to southern areas
 
@@ -155,19 +159,19 @@ main="Longitude", xlab="Longitude (East-West)", ylab="Predicted Price ($)", grid
 #we can also see western parts of new york have cheaper prices indicating eastern side have a much higher cost of living.
 
 #regression summary
-#we can roughly pinpoint eastern northern areas of new York are the more likely to be expensive to rent an AIRA bnb
+#we can roughly pinpoint eastern northern areas of new York are the more likely to be expensive to rent an AIR bnb
 #oppose to southern east.
 #volume of reviews can also tell us a strong price demand trade off.
 #price will increase as availability increases
-#shared rooms are the cheapest and
+#shared rooms are the cheapest closely followed by private rooms and entire homes neing the most expensive
 
 #------------------------------
 #classification model GLM
 #------------------------------
 
-#Now we determine whats expensive and whats cheap based on the data 
+#Now we determine whats expensive  based on the data 
 #ill use the median as a neutral price
-#ill also further verify if the regression data is correct ans see if theres other reasons 
+#ill also further verify if the regression data is correct ans see if theirs other reasons 
 #to explain the effect on prices
 
 median_price<-median(NYC_BNB$price,na.rm=TRUE)
@@ -196,9 +200,9 @@ accuracy<-mean(pred_classes==actual_classes)
 
 summary(logit_model)
 #from classification binomial logistics we notice that private room has a large z test value of -97
-#so using odd ratios lets see 
+#so using odd ratios lets see what this means
 
-#Get the coefficient for Private Room
+#coefficient for Private Room
 coef_private<-coef(logit_model)["room_typePrivate room"]
 
 #Odds Ratio (exp of the coefficient)
@@ -208,12 +212,14 @@ odds_ratio<-exp(coef_private)
 #calculating likelihood 
 percent_less<-(1-odds_ratio)
 print((percent_less))
-#logistic glm reveals private rooms are 95.73% less likely to classified as expensive than entire homes
+#logistic glm reveals private rooms odds of being expensive are about 96% lower than for entire homes
 exp(coef(logit_model))
 
-#we also discover that in classification number of reviews is labelled as insignificant(p value) but labelled as significant in regression
-#so with classification it proves number of reviews actually has little to no effect on the prices interestingly enough
-#despite correlation shown in regression. This could perhaps be a coincidence which classification has seeked out
+#we also discover that in classification number of reviews is labelled as insignificant(p value from summary table)
+#but labelled as significant in regression
+#so with classification it proves number of reviews actually has little to no effect on the prices 
+#despite correlation shown in regression. 
+#This could perhaps be a coincidence 
 #other z test values of numerical predictors remain below p=0.001 or close to it showing 
 #that the their correlations with price are still valid
 
@@ -249,19 +255,102 @@ y_test<-as.numeric(as.factor(test$is_expensive))-1
 
 
 #how many trees should we include in our model?
-#ill sets loop and test differnt tree sizes to see whihc has highest tes accuracy
-#this will allow the modeto represnt at what tree size best at generalising to new, unseen data.
+#ill set loop to test different tree sizes to see which has highest accuracy
+#this will allow the model represent at what tree size is roughly the best at generalising to new, unseen data.
 
 for(n in c(50,100,150,200,300)){
-model<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),nrounds=n,verbose=0)
-preds<-predict(model,newdata=xgb.DMatrix(x_test))
+modelxg<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),nrounds=n,verbose=0)
+preds<-predict(modelxg,newdata=xgb.DMatrix(x_test))
 class<-ifelse(preds>0.5,1,0)
 acc<-mean(class==y_test)*100
 rmse<-sqrt(mean((y_test-preds)^2))
-rint(paste0("Trees:",n,"|Accuracy:",round(acc,2),"%|RMSE:",round(rmse,4)))}
+print(paste0("Trees:",n,"|Accuracy:",round(acc,3),"|RMSE:",round(rmse,4)))}
+
+#we see around 50-100 trees is optimal 
+#we can also see that theirs a drop in accuracy at 150 trees from 100 trees
+#and a much larger increase in RMSE from 100 to 150
+#compared to 50 trees to 150 trees.
+
+model_optimal<-xgb.train(params=list(objective="binary:logistic"),data=xgb.DMatrix(x_train,label=y_train),
+nrounds=50,verbose=0)
+preds<-predict(model_optimal,newdata=xgb.DMatrix(x_test))
+class<-ifelse(preds>0.5,1,0)
+acc<-mean(class==y_test)*100
+rmse<-sqrt(mean((y_test-preds)^2))
+print(paste0("Trees:50|Accuracy:",round(acc,2),"|RMSE:",round(rmse,4)))
+
+#could it because of different tuning methods?
+#ill now try cross validation and see if results are the same
+#---------------------------------------------------
+
+#training the data
+train_matrix<-xgb.DMatrix(x_train,label=y_train)
+xgb_params<-list(objective="binary:logistic")
+
+set.seed(10000)
+
+cv_results<-xgb.cv(params=xgb_params,data=train_matrix,nrounds=500,nfold=10,early_stopping_rounds=20,verbose=0)
+#CV splits the training data into 10 parts(k folds). It trains on 9 parts and tests on the 1 remaining part, rotating through all 10 parts. 
+#This ensures the model isn't just lucky on one specific split.
+#model will trains 90% of the model and only validates 10%
+#Itll run through 500 trees max and will stop if accuracy doesn't improve after 20 trees
 
 
+best_trees<-which.min(cv_results$evaluation_log$test_logloss_mean)
+print(paste0("BestNumberofTrees:",best_trees))
+#cV shows 43 is in fact more optimal than 50
+
+final_model<-xgb.train(params=xgb_params,data=train_matrix,nrounds=best_trees,verbose=0)
+test_matrix<-xgb.DMatrix(x_test)
+cv_probs<-predict(final_model,test_matrix)
+
+cv_classes<-as.numeric(cv_probs>0.5)
+# prediction of the probabilities, like said before prob, prob of>0.5 means expensive otherise cheap
+
+#To further verify if anything else might distort the output ill use AUC which will measure
+#how well model separates expensive from cheap from calculating area under the curve.
+#AUC= 0.5 means random guessing ,value closer to 1 implies no random guessing and the model is near perfect
+
+print(paste0("Accuracy:",round(mean(cv_classes==y_test)*100,2),"|RMSE:",round(sqrt(mean((y_test-cv_probs)^2)),4),
+"|AUC:",round(as.numeric(auc(roc(y_test,cv_probs,quiet=TRUE))),4)))
+print(paste0("Trees:50|Accuracy:",round(acc,2),"|RMSE:",round(rmse,4)))
+
+#we can see data is marginal so we can confirm accuracy is at 84.1% with a RMSE of 0.338
+
+#--------------------------------------------------------------------------------------
+
+#neural network
+library(nnet)
+num_cols <- c("availability_365","calculated_host_listings_count","number_of_reviews","last_review_num","latitude","longitude")
+mu <- colMeans(train[, num_cols]); sdv <- apply(train[, num_cols], 2, sd)
+train_s <- as.data.frame(train); test_s <- as.data.frame(test)
+train_s[, num_cols] <- scale(train[, num_cols], center = mu, scale = sdv)
+test_s[, num_cols]  <- scale(test[, num_cols],  center = mu, scale = sdv)
+set.seed(10000)
+nn_model2 <- nnet(is_expensive ~ ., data = train_s, size = 10, decay = 0.01, maxit = 500, trace = FALSE)
+nn_probs2 <- as.numeric(predict(nn_model2, newdata = test_s, type = "raw"))
+print(paste0("NeuralNetworkAccuracy:", round(mean((nn_probs2 > 0.5) == y_test) * 100, 2), "%|RMSE:", round(sqrt(mean((y_test - nn_probs2)^2)), 4)))
 
 
+#compare
+#--------------------------------------
+#FINALLIST
+#--------------------------------------
+
+#1.Getthepredictions
+#(Assumingyoualreadyhavepred_probs, cv_probs, and nn_probs saved in your environment)
+
+#2.CalculateAccuracyandRMSEforallmodels
+glm_acc<-mean(pred_classes==actual_classes)*100
+glm_rmse<-sqrt(mean((actual_classes-pred_probs)^2))
+
+xgb_acc<-mean(cv_classes==y_test)*100
+xgb_rmse<-sqrt(mean((y_test-cv_probs)^2))
+
+
+#3.Printtheleaderboard
+print(paste0("1.LogisticGLM|Accuracy:",round(glm_acc,2),"%|RMSE:",round(glm_rmse,4)))
+print(paste0("2.XGBoost|Accuracy:",round(xgb_acc,2),"%|RMSE:",round(xgb_rmse,4)))
+print(paste0("NeuralNetworkAccuracy:", round(mean((nn_probs2 > 0.5) == y_test) * 100, 2), "%|RMSE:", round(sqrt(mean((y_test - nn_probs2)^2)), 4)))
 
 
