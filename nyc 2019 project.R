@@ -57,6 +57,8 @@ NYC_BNB$neighbourhood_group<-factor(NYC_BNB$neighbourhood_group)
 NYC_BNB$last_review_num<-as.numeric(as.Date(NYC_BNB$last_review))
 NYC_BNB_pos<-subset(NYC_BNB,price>0)
 NYC_BNB$last_review_num <- as.numeric(as.Date(NYC_BNB$last_review))# we'11 convert the dates to numeric value
+
+
 #------------------------------------------------------------------------------------------------------------------------------
 #Fitting the regression model first 
 #then a classification glm model
@@ -317,14 +319,15 @@ print(paste0("Trees:", best_trees,"|Accuracy:", round(mean(cv_classes==y_test)*1
 #This mean xgboosting has predicted 84.1% of the  unseen data correctly
 #it also has an AUC value of 0.9168 making it more superior in
 #--------------------------------------------------------------------------------------
-
 #neural network(Deep learning)
-
+#-------------------------------------
 #MAY HAVE TO WAIT A FEW SECONDS (roughly 5-10 seconds)
 
 #neural network
 #unlike boosting or glm ,neural network doesn't use trees or linear assumptions to predict data
 #instead it uses layers of interconnected nodes to learn patterns through out the entire model.
+#However like xgbooting neural netowrk is another option we can use to handle large datasets 
+#Therefore its a viable option for modelling this research.
 
 #We Scale the numeric predictors as neural networks works on a gradient descent
 #this prevent data leakage and makes sure data doesn't secretly influence how model learns.
@@ -355,31 +358,46 @@ nn_auc<-as.numeric(auc(roc(y_test,nn_probs2,quiet=TRUE)))
 print(paste0("NeuralNetwork|Accuracy:",round(nn_acc,2),"%|RMSE:",round(nn_rmse,4),"|AUC:",round(nn_auc,4)))
 
 #comparing results
+#building plot
+glm_acc<-mean(pred_classes==actual_classes)*100
+glm_rmse<-sqrt(mean((actual_classes-pred_probs)^2))
+xgb_acc<-mean(cv_classes==y_test)*100
+xgb_rmse<-sqrt(mean((y_test-cv_probs)^2))
 
 glm_auc<-as.numeric(auc(roc(actual_classes,pred_probs,quiet=TRUE)))
 xgb_auc<-as.numeric(auc(roc(y_test,cv_probs,quiet=TRUE)))
 nn_auc<-as.numeric(auc(roc(y_test,nn_probs2,quiet=TRUE)))
+
 df_all<-data.frame(
 Model=c("GLM","XGBoost","NeuralNet"),
 Accuracy=c(glm_acc,xgb_acc,nn_acc)/100,
 RMSE=c(glm_rmse,xgb_rmse,nn_rmse),
 AUC=c(glm_auc,xgb_auc,nn_auc))
 df_long<-pivot_longer(df_all,cols=c("Accuracy","RMSE","AUC"),names_to="Metric",values_to="Score")
-
-#4.Plotthegroupedbarchart
 ggplot(df_long,aes(x=Model,y=Score,fill=Metric))+
 geom_bar(stat="identity",position="dodge",width=0.7)+
 geom_text(aes(label=round(Score,3)),position=position_dodge(width=0.7),vjust=-0.5,size=3)+
 scale_fill_manual(values=c("lightgreen","steelblue","red"))+
 labs(title="Model Comparison: Accuracy vs RMSE vs AUC",y="Score(0to1Scale)",x="")+
 theme_minimal()
+
 total_obs <- nrow(class_data)
 print(paste0("Total Observations: ", total_obs))
 
-#from the results we can clearly see xgboosting dominating in predicting data without been given wheather the price 
+
+
+#Summary of results among classifcaion models
+#from the results we can clearly see xgboosting dominating in predicting data without being given whether the price 
 #is above $106 or not.
-#It has a 84% accuracy and 91.7% AUC with the lowest RMSE of 0.339 proving its the best for larger dataset predictions
-#The difference however is marginal and all models perform similarity
-#This was however as expected as xgboost does specialize in handling large data sets better especially ones that have 48895 observations 
-#We can conclude xgboosting is the better classifcation model among glms and neural networks
+#It has a 84% accuracy and 91.7% AUC with the lowest RMSE of 0.339 proving its the best for larger data set predictions
+#The difference however is marginal and all models perform similarly and all produce solid results
+#Therefore not much can be said about their weaknesses or strengths
+#These results were however expected as xgboost does specialise in handling large data sets better especially ones 
+#that have 48895 observations 
+#while neural network works with large data, it fails to surpass xgboost .This could possibly mean
+# mean that the dataset is too correlated? As neural network generally fails to capture
+#patterns that decision trees or logistic regression fails to spot.
+#We can conclude xgboosting is the better classification model among glms and neural networks
+
+
 #
