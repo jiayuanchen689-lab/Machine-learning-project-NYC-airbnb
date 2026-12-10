@@ -1,7 +1,8 @@
 #under R 4.4.2
 #research questions:
-# Which factors best predict expensive Airbnb listings in New York City, and which classification model performs best?"
-#----------------------------------------------------------------------------------------------
+# Which factors best predict expensive Airbnb listings in New York City, 
+# and which classification model performs best in predicting prices?"
+#----------------------------------------------------------------------------------------------------------------------------------------------
 
 #necessary packages(xgboost may have to downloaded if code doesnt run)
 
@@ -25,7 +26,7 @@ sum(duplicated(NYC_BNB))
 #check any missing data
 colSums(is.na(NYC_BNB))
 #there 22 missing host names but since its the only variable thats not a predictor so we don't really care
-#as it host name doesnt affect our output for Glms
+#as it host name doesn't affect our output for Glms
 #The others are predictors and they all show zero meaning no missing data is there and we can proceed with the analysis
 
 #checking numerical values
@@ -48,15 +49,16 @@ sum(NYC_BNB$price==0)
 #we see 11 zeros which is quite marginal so removing it wont affect our output that much as we have 48895 observation in total.
 
 #Data loading the factors in and invalidating free stays
+# data loading is used so we dont need to type factor every time we type a variable thats classified as a factor
 NYC_BNB$room_type<-factor(NYC_BNB$room_type)
 NYC_BNB$neighbourhood_group<-factor(NYC_BNB$neighbourhood_group)
 NYC_BNB$last_review_num<-as.numeric(as.Date(NYC_BNB$last_review))
 NYC_BNB_pos<-subset(NYC_BNB,price>0)
 NYC_BNB$last_review_num <- as.numeric(as.Date(NYC_BNB$last_review))# we'11 convert the dates to numeric value
-#---------------------------------------------------------------
+#------------------------------------------------------------------------------------------------------------------------------
 #Fitting the regression model first 
 #then a classification glm model
-#-------------------------------------
+#---------------------------------------------------------------------------------------------------------------------------------
 #1.GLM (gamma)regression
 #This provides some context on the data 
 #well move onto classification after this
@@ -82,9 +84,9 @@ number_of_reviews+last_review_num+latitude+longitude,family=Gamma(link="log"),da
 summary(model_refined)
 drop1(model_refined,test="Chisq")
 vif(model_refined)
-#we can see all 8 precidtors have significant correlation with the price as p<0.001 tested by likelihood test.
+#we can see all 8 predictors have significant correlation with the price as p<0.001 tested by likelihood test.
 
-#we'll use a random variable (bronx) to see the price differences among these neighbourhood groups
+#we'll use a random variable (Bronx) to see the price differences among these neighborhood groups
 #plotting a bar chart to show the difference
 par(mar=c(5,14,3,2))
 coefs<-summary(model_refined)$coefficients
@@ -92,12 +94,12 @@ est<-coefs[grep("neighbourhood_group",rownames(coefs)),"Estimate"]
 pct<-(exp(est)-1)*100
 pct["Bronx"]<-0
 names(pct)<-sub(".*group","",names(pct))
-barplot(pct,horiz=TRUE,las=1,col="blue",xlab="%change in price (vsBronx)",main="Price effect by City",
+barplot(pct,horiz=TRUE,las=1,col="blue",xlab="%change in price (vsBronx)",main="Price effect by borough",
 cex.names=0.9,xaxp=c(-60,30,20))
 abline(v=0,lty=2)
 #we can see staten island is roughly 60% cheaper than Bronx and Manhattan being around 30% more
 #expensive than the bronx
-#we can also see brooklyn and queens are marginally different from Bronx prices both roughly under 10% diffrence
+#we can also see brooklyn and queens are marginally different from Bronx prices both roughly under 10% difference
 
 #now lets explore room type price differences
 par(mar=c(5,14,3,2))
@@ -115,7 +117,9 @@ abline(v=0,lty=2)
 #now lets explore the continuous predictors e.g longitude,latitude,number of reviews and last reviewed,
 #availability and numbers of host listings
 
+#we growing to plot a graph showing the trends of prices
 par(mfrow=c(2,2), mar=c(4,4,3,1))
+
 # 1. Number of Reviews
 plot(effect("number_of_reviews", model_refined), 
 main="Reviews", xlab="Number of Reviews", ylab="Predicted Price ($)", grid=TRUE)
@@ -163,34 +167,43 @@ main="Longitude", xlab="Longitude (East-West)", ylab="Predicted Price ($)", grid
 #oppose to southern east.
 #volume of reviews can also tell us a strong price demand trade off.
 #price will increase as availability increases
-#shared rooms are the cheapest closely followed by private rooms and entire homes neing the most expensive
+#shared rooms are the cheapest closely followed by private rooms and entire homes being the most expensive
 
-#------------------------------
-#classification model GLM
-#------------------------------
+#----------------------------------------------------------------------------------------------------------------------------
+#1.classification model GLM
+#--------------------------------------------------------------------------------------------------------------------------------
 
-#Now we determine whats expensive  based on the data 
-#ill use the median as a neutral price
-#ill also further verify if the regression data is correct ans see if theirs other reasons 
-#to explain the effect on prices
+#Now we determine whats expensive using classification
+#ill use the median as a neutral price.
+#verdicts in classification may differ from regression results
+#so thats what we are going to test
+# unlike regression classification will determine wheather something will be listed as expensive or not
+#by just looking at the non price predictors 
 
 median_price<-median(NYC_BNB$price,na.rm=TRUE)
 NYC_BNB$is_expensive<-as.factor(ifelse(NYC_BNB$price>median_price,1,0))
 class_data<-NYC_BNB[,c("is_expensive","neighbourhood_group","room_type","availability_365","calculated_host_listings_count","number_of_reviews","last_review_num","latitude","longitude")]
 class_data<-na.omit(class_data)
 
+#This is the median price($106) so prob >0.5 indicate is higher than $106 is classed as expensive and vice versa
+print(paste0("MedianPrice:$",median_price))
+
+
 
 #Now we train the data 70/30 split.
 #70% of data will be tested while 30% is untrained and unseen to increase reproducibility
-#we'll also set seed to further produce reproducibility
+#we do this so we force the data to predict unseen data making sure its not just memorizing patterns.
+#this tests the models predicting accuracy
+#we'll also set seed to further produce reproducibility, this helps testing to be consistent
+#as R doesn't know to value randomness
 set.seed(10000)
 train_index<-sample(1:nrow(class_data),0.7*nrow(class_data))
 train<-class_data[train_index,]
 test<-class_data[-train_index,]
-
+#-----------------------------
 #Fitting GLM binomial
-
-#As said before we'll drop host name and neighborhood groups to prevent overfitting and random noise effects
+#----------------------------
+#As said before we'll drop host name and neighborhood groups to prevent over fitting and random noise effects
 logit_model<-glm(is_expensive~neighbourhood_group+room_type+availability_365+
 calculated_host_listings_count+number_of_reviews+last_review_num+latitude+longitude,family=binomial(link="logit"),data=train)
 pred_probs<-predict(logit_model,newdata=test,type="response")
@@ -215,86 +228,135 @@ print((percent_less))
 #logistic glm reveals private rooms odds of being expensive are about 96% lower than for entire homes
 exp(coef(logit_model))
 
-#we also discover that in classification number of reviews is labelled as insignificant(p value from summary table)
+#we also discover that in classification that number of reviews is labelled as insignificant(large p value from summary table)
 #but labelled as significant in regression
 #so with classification it proves number of reviews actually has little to no effect on the prices 
 #despite correlation shown in regression. 
-#This could perhaps be a coincidence 
+#This could perhaps be a coincidence which regression fails to spot
 #other z test values of numerical predictors remain below p=0.001 or close to it showing 
 #that the their correlations with price are still valid
 
-
-#now lets take the rmse and accuracy from this to then compare to our next classification which we'll look at later below
+#now lets take the rmse ,AUC and accuracy from this to then compare to our next classification which we'll look at later below
 pred_probs<-predict(logit_model,newdata=test,type="response")
 rmse_glm<-sqrt(mean((actual_classes-pred_probs)^2))
-cat("LogisticGLMRMSE:",round(rmse_glm,5),"\n")
-cat("LogisticGLMAccuracy:",round(accuracy*100,2),"%\n")
+actual_classes_auc <- as.numeric(as.character(test$is_expensive))
+roc_glm <- roc(actual_classes_auc, pred_probs)
+auc_glm <- auc(roc_glm)
+print(paste("LogisticGLM AUC:", round(auc_glm, 4)))
+print(paste("LogisticGLMRMSE:", round(rmse_glm, 5), "| LogisticGLMAccuracy:", round(accuracy * 100, 2), "%"))
 
-
-#it produces a root mean squared error of 0.36 which shows its better than random guessing
+#Root mean squared error calculates the magnitude of prediction errors
+#Binary glm produces a root mean squared error of 0.36 which shows its better than random guessing
 #if RMSE=0.5 then that would mean data was randomly guessed
-#we also have an accuracy of 82%
-
-#---------------------------------------
-#2. Now using Xgboost classification
-#--------------------------------------
-#unlike glm ,xgboost is more powerful and doesn't require heavily on numerical interpretations 
-#glm assumes linear relationships act as a non linear classification model instead
+#we also have an accuracy of 82% showing it predicted the unseen data correct 82% of the time
+#we also have an AUC value of 0.8909
+#AUC is the probability that the model ranks a randomly chosen positive example higher than a randomly chosen negative example.
+#so  if you pick a random expensive listing and a random cheap listing, the model gives the expensive one 
+#the higher predicted probability
+#so 0.8909 makes this a strong classifier
+#-------------------------------------------------------------------------------------------------------------
+#2. Now using Xgboost classification (a specific type of gradient boosting)
+#----------------------------------------------------------------------------------------------------------------
+#unlike glm logistics ,xgboost is more powerful and doesn't require heavily on numerical interpretations. 
+#glm assumes linear relationships but xgboosting act as a non linear classification model instead.
+#As we have 48895 observations for each 12 predictors we can utlise gradient boosting implemented in xgboost
+#because gradient boosting is superior approach to handling extremely large data sets therefore its highly suitable
+#for our data set
 #xg boost will create hundreds of sequential trees ,each new tree will correct the previous trees
 #residual errors
 
-#training the data
-train_matrix<-xgb.DMatrix(x_train,label=y_train)
+#training the data to tune it to prevent over fitting
+
+x_train<-model.matrix(is_expensive~.-1,data=train)
+y_train<-as.numeric(as.character(train$is_expensive))
+train_matrix<-xgb.DMatrix(data=x_train,label=y_train)
+
 xgb_params<-list(objective="binary:logistic")
 
+#setting seed to increase reproducibility
 set.seed(10000)
 
 cv_results<-xgb.cv(params=xgb_params,data=train_matrix,nrounds=500,nfold=10,early_stopping_rounds=20,verbose=0)
-#CV splits the training data into 10 parts(k folds). It trains on 9 parts and tests on the 1 remaining part, rotating through all 10 parts. 
+#CV splits the training data into 10 parts(k folds). It trains on 9 parts and tests on the 1 remaining part, 
+#rotating through all 10 parts. 
 #This ensures the model isn't just lucky on one specific split.
-#model will trains 90% of the model and only validates 10%
-#Itll run through 500 trees max and will stop if accuracy doesn't improve after 20 trees
-
+#model will trains 90% of the model and only validates 10%, this will further enhance the nature of how good 
+#Xg boosting is when it comes to predicting prices by solely looking at other variables
+#It'll run through 500 trees max and will stop if accuracy doesn't improve after 20 trees
+#we are training this data from 70% of the training data from before
 
 best_trees<-which.min(cv_results$evaluation_log$test_logloss_mean)
 print(paste0("BestNumberofTrees:",best_trees))
-#cV shows 43 is in fact more optimal than 50
+#cV shows 32 is in fact the optimal trees needed 
+#This shows xgboosting doesnt need 500 trees to predict accurately meaning its learning
+#the data at fast rate
+
 
 final_model<-xgb.train(params=xgb_params,data=train_matrix,nrounds=best_trees,verbose=0)
 test_matrix<-xgb.DMatrix(x_test)
 cv_probs<-predict(final_model,test_matrix)
 
 cv_classes<-as.numeric(cv_probs>0.5)
-# prediction of the probabilities, like said before prob, prob of>0.5 means expensive otherise cheap
+# prediction of the probabilities, like said before prob of>0.5 means expensive otherwise cheap
 
 #To further verify if anything else might distort the output ill use AUC which will measure
 #how well model separates expensive from cheap from calculating area under the curve.
 #AUC= 0.5 means random guessing ,value closer to 1 implies no random guessing and the model is near perfect
 
-print(paste0("Accuracy:",round(mean(cv_classes==y_test)*100,2),"|RMSE:",round(sqrt(mean((y_test-cv_probs)^2)),4),
-"|AUC:",round(as.numeric(auc(roc(y_test,cv_probs,quiet=TRUE))),4)))
-print(paste0("Trees:50|Accuracy:",round(acc,2),"|RMSE:",round(rmse,4)))
+print(paste0("Trees:", best_trees,"|Accuracy:", round(mean(cv_classes==y_test)*100, 2),
+"|RMSE:", round(sqrt(mean((y_test-cv_probs)^2)), 4),"|AUC:", round(as.numeric(auc(roc(y_test, cv_probs, quiet=TRUE))), 4)))
 
-#we can see data is marginal so we can confirm accuracy is at 84.1% with a RMSE of 0.338
+
+#we can see data accuracy is at 84.1% with a RMSE of 0.338 a 2% improvement from the previous classification
+#This mean xgboosting has predicted 84.1% of the  unseen data correctly
+#it also has an AUC value of 0.9168 making it more superior in
 
 #--------------------------------------------------------------------------------------
 
+#neural network(Deep learning)
+
+#MAY HAVE TO WAIT A FEW SECONDS (roughly 5-10 seconds)
+
 #neural network
+#unlike boosting or glm ,neural netwrok
+
+
 library(nnet)
-num_cols <- c("availability_365","calculated_host_listings_count","number_of_reviews","last_review_num","latitude","longitude")
-mu <- colMeans(train[, num_cols]); sdv <- apply(train[, num_cols], 2, sd)
-train_s <- as.data.frame(train); test_s <- as.data.frame(test)
-train_s[, num_cols] <- scale(train[, num_cols], center = mu, scale = sdv)
-test_s[, num_cols]  <- scale(test[, num_cols],  center = mu, scale = sdv)
+
+
+#We Scale the numeric predictors as neural netwroks works on a gradient descent
+#this prevent data leakage and makes sure data doesnt secretly influence how model learns.
+
+num_cols<-c("availability_365","calculated_host_listings_count","number_of_reviews","last_review_num","latitude","longitude")
+
+#take the mean and standard deviation
+mu<-colMeans(train[,num_cols]); sdv<-apply(train[,num_cols],2,sd)
+
+#train the data
+train_s<-as.data.frame(train); test_s<-as.data.frame(test)
+train_s[,num_cols]<-scale(train[,num_cols],center=mu,scale=sdv)
+test_s[,num_cols]<-scale(test[,num_cols],center=mu,scale=sdv)
+
+#we'll create 10 hidden neurons , each neuronwill leanr a differnt complex pattern
+# we'll also loop the data 500 times to learn 
+#we set trace to false to prevent crashes as the code will list all the progress it made whihc will take a while to finish
 set.seed(10000)
-nn_model2 <- nnet(is_expensive ~ ., data = train_s, size = 10, decay = 0.01, maxit = 500, trace = FALSE)
-nn_probs2 <- as.numeric(predict(nn_model2, newdata = test_s, type = "raw"))
-print(paste0("NeuralNetworkAccuracy:", round(mean((nn_probs2 > 0.5) == y_test) * 100, 2), "%|RMSE:", round(sqrt(mean((y_test - nn_probs2)^2)), 4)))
+nn_model2<-nnet(is_expensive~.,data=train_s,size=10,decay=0.01,maxit=500,trace=FALSE)
+
+#3 This will now genrate the probabilties for RMSE ,AUC and accurancy
+nn_probs2<-as.numeric(predict(nn_model2,newdata=test_s,type="raw"))
+nn_acc<-mean((nn_probs2>0.5)==y_test)*100
+nn_rmse<-sqrt(mean((y_test-nn_probs2)^2))
+nn_auc<-as.numeric(auc(roc(y_test,nn_probs2,quiet=TRUE)))
+
+# results
+print(paste0("NeuralNetwork|Accuracy:",round(nn_acc,2),"%|RMSE:",round(nn_rmse,4),"|AUC:",round(nn_auc,4)))
+
 
 
 #compare
 #--------------------------------------
-#FINALLIST
+#Finalist
 #--------------------------------------
 
 #1.Getthepredictions
