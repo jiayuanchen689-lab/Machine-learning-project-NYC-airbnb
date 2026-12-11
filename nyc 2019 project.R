@@ -400,4 +400,5 @@ print(paste0("Total Observations: ", total_obs))
 #We can conclude xgboosting is the better classification model among glms and neural networks
 
 
-#
+##github URL
+#https://github.com/jiayuanchen689-lab/Machine-learning-project-NYC-airbnb/blob/75e436e2f6e0c1f56e15e727167f112e836ab3b0/nyc%202019%20project.R
